@@ -102,7 +102,18 @@ jobs:
 
             fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
 
-            // 2. Disable auto-updater so Signal does not overwrite this build with an Electron 45+ release
+            // 2. Relax pnpm-workspace.yaml policies that block downgrading Electron to 43.x
+            if (fs.existsSync("pnpm-workspace.yaml")) {
+              let ws = fs.readFileSync("pnpm-workspace.yaml", "utf8");
+              ws = ws.replace(/^minimumReleaseAgeStrict:.*$/m, "minimumReleaseAgeStrict: false");
+              ws = ws.replace(/^trustPolicy:.*$/m, "trustPolicy: off");
+              ws = ws.replace(/^strictDepBuilds:.*$/m, "strictDepBuilds: false");
+              ws = ws.replace(/^strictPeerDependencies:.*$/m, "strictPeerDependencies: false");
+              ws = ws.replace(/^allowUnusedPatches:.*$/m, "allowUnusedPatches: true");
+              fs.writeFileSync("pnpm-workspace.yaml", ws);
+            }
+
+            // 3. Disable auto-updater so Signal does not overwrite this build with an Electron 45+ release
             for (const cfgPath of ["config/production.json"]) {
               if (fs.existsSync(cfgPath)) {
                 const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
@@ -119,7 +130,7 @@ jobs:
         env:
           npm_config_node_gyp: echo
         run: |
-          pnpm install --no-frozen-lockfile
+          pnpm install --no-frozen-lockfile --reporter=append-only
 
       - name: Verify installed Electron version & rebuild native deps
         working-directory: signal-src
