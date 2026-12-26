@@ -1,32 +1,60 @@
-<!-- Copyright 2014 Signal Messenger, LLC -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
-# Signal Desktop
+# Signal Desktop for macOS 12 Monterey (Intel x64)
 
-Signal Desktop links with Signal on [Android](https://github.com/signalapp/Signal-Android) or [iOS](https://github.com/signalapp/Signal-iOS) and lets you message from your Windows, macOS, and Linux computers.
+Неофициальный форк [signalapp/Signal-Desktop](https://github.com/signalapp/Signal-Desktop), созданный специально для того, чтобы **свежий Signal Desktop продолжал работать на macOS 12 Monterey (Intel x64)**.
 
-[Install the production version](https://signal.org/download/) or help us out by [installing the beta version](https://support.signal.org/hc/articles/360007318471-Signal-Beta).
+> *Unofficial fork of Signal Desktop patched and built on GitHub Actions to keep Signal running on **macOS 12 Monterey (Intel x64)** by downgrading Electron to **43.x** (the last major version supporting macOS 12).*
 
-## Got a question?
+---
 
-You can find answers to a number of frequently asked questions on our [support site](https://support.signal.org/).
-The [community forum](https://community.signalusers.org/) is another good place for questions.
+## Зачем нужен этот форк?
 
-## Found a Bug?
+Начиная с **Signal Desktop v8.28.0**, официальные сборки перешли на **Electron 44+**, который прекратил поддержку **macOS 12 Monterey**. Этот репозиторий берёт свежий исходный код Signal Desktop (по умолчанию **`v8.39.3`**), автоматически патчит его и собирает готовые `.dmg` и `.zip` под **Intel x64** на GitHub Actions.
 
-Please search for any [existing issues](https://github.com/signalapp/Signal-Desktop/issues) that describe your bug in order to avoid duplicate submissions.
+---
 
-## Have a feature request, question, comment?
+## Скачать готовый билд
 
-Please use our community forum: https://community.signalusers.org/
+Перейдите в раздел **[Releases](https://github.com/Marmur2020/Signal-Desktop/releases)** и скачайте последнюю сборку:
+- **`signal-desktop-mac-x64-8.39.3.dmg`** — установщик
+- **`signal-desktop-mac-x64-8.39.3.zip`** — архив с `Signal.app`
 
-## Contributing to the project
+### Первый запуск на macOS 12
 
-Please see [CONTRIBUTING.md](https://github.com/signalapp/Signal-Desktop/blob/main/CONTRIBUTING.md). There are lots of ways to contribute - many that don't involve code!
+Сборка подписана **ad-hoc** (без платного сертификата Apple Developer ID и нотаризации). После переноса **Signal.app** в `/Applications`, если macOS Gatekeeper заблокирует запуск, выполните в Терминале:
 
-## Donate to Signal
+```bash
+xattr -cr /Applications/Signal.app
+```
 
-You can donate to Signal from inside Signal apps (Desktop, Android, or iOS), or via the web here: [Signal Technology Foundation](https://signal.org/donate). Signal is an independent 501c3 nonprofit.
+---
+
+## Что изменено при сборке
+
+Workflow: [`.github/workflows/build-macos-12.yml`](.github/workflows/build-macos-12.yml)
+
+- Откат **`electron`** на **`43.10.1`** (последняя ветка Electron с поддержкой macOS 12 Monterey).
+- `minOSVersion: "21.0.1"` (Darwin 21 / macOS 12) и `LSMinimumSystemVersion: "12.0"`.
+- Нативная сборка на раннере **`macos-15-intel`** с `MACOSX_DEPLOYMENT_TARGET=12.0`.
+- Иконка переключена на `build/dmg/icon.icns` (совместима с macOS 12 и не требует Xcode 26 `actool`).
+- Отключено автообновление (`updatesEnabled: false` в `config/production.json`), чтобы Signal не скачал официальный билд на Electron 44+/45+ и не перестал запускаться.
+- Ad-hoc подпись (`identity: "-"`, `hardenedRuntime: false`).
+- Апстрим-`CI` отключён на форке, чтобы не занимать очередь macOS-раннеров.
+- Ослаблены строгие проверки `pnpm-workspace.yaml` и добавлен `SKIP_DEPRECATED_CHECK=1` для корректной переустановки зависимостей под Electron 43.
+
+---
+
+## Как пересобрать более свежую версию
+
+Сборки Signal Desktop имеют ограниченный срок действия (~90 дней). Когда понадобится новая версия:
+
+1. Откройте вкладку **[Actions](https://github.com/Marmur2020/Signal-Desktop/actions)**.
+2. Выберите **Build Signal Desktop (macOS 12 Intel x64)**.
+3. Нажмите **Run workflow**, укажите нужный тег Signal (например, `v8.40.0`) и запустите сборку.
+4. Готовые `.dmg` и `.zip` автоматически появятся в **Releases** и **Artifacts**.
+
+---
 
 ## Cryptography Notice
 
@@ -39,6 +67,6 @@ The form and manner of this distribution makes it eligible for export under the 
 
 ## License
 
-Copyright 2013-2024 Signal Messenger, LLC
+Copyright 2013-2026 Signal Messenger, LLC
 
 Licensed under the GNU AGPLv3: https://www.gnu.org/licenses/agpl-3.0.html
