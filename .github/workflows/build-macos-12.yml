@@ -1,6 +1,11 @@
 name: Build Signal Desktop (macOS 12 Intel x64)
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/build-macos-12.yml"
   workflow_dispatch:
     inputs:
       signal_version:
@@ -27,6 +32,9 @@ jobs:
     timeout-minutes: 60
 
     env:
+      SIGNAL_VERSION: ${{ inputs.signal_version || 'v8.39.3' }}
+      ELECTRON_VERSION: ${{ inputs.electron_version || '43.10.1' }}
+      CREATE_RELEASE: ${{ github.event_name != 'workflow_dispatch' || inputs.create_release }}
       MACOSX_DEPLOYMENT_TARGET: "12.0"
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       SKIP_SIGNING_SCRIPT: "1"
@@ -34,9 +42,9 @@ jobs:
       NPM_CONFIG_LOGLEVEL: "warn"
 
     steps:
-      - name: Clone Signal-Desktop ${{ inputs.signal_version }}
+      - name: Clone Signal-Desktop ${{ env.SIGNAL_VERSION }}
         run: |
-          git clone --depth 1 --branch "${{ inputs.signal_version }}" https://github.com/signalapp/Signal-Desktop.git signal-src
+          git clone --depth 1 --branch "$SIGNAL_VERSION" https://github.com/signalapp/Signal-Desktop.git signal-src
 
       - name: Setup Node & pnpm (from Signal-Desktop)
         uses: pnpm/setup@v3.1.2
@@ -98,8 +106,6 @@ jobs:
 
             console.log("Patched Signal-Desktop:", pkg.version, "-> Electron", targetElectron);
           '
-        env:
-          ELECTRON_VERSION: ${{ inputs.electron_version }}
 
       - name: Install dependencies (no frozen lockfile due to Electron 43 downgrade)
         working-directory: signal-src
@@ -136,7 +142,7 @@ jobs:
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Signal-${{ inputs.signal_version }}-macOS12-x64
+          name: Signal-${{ env.SIGNAL_VERSION }}-macOS12-x64
           path: |
             signal-src/release/*.dmg
             signal-src/release/*.zip
@@ -144,16 +150,16 @@ jobs:
           retention-days: 30
 
       - name: Create GitHub Release
-        if: ${{ inputs.create_release }}
+        if: ${{ env.CREATE_RELEASE == 'true' }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: "${{ inputs.signal_version }}-macos12-x64"
-          name: "Signal Desktop ${{ inputs.signal_version }} (macOS 12 Monterey, Intel x64)"
+          tag_name: "${{ env.SIGNAL_VERSION }}-macos12-x64"
+          name: "Signal Desktop ${{ env.SIGNAL_VERSION }} (macOS 12 Monterey, Intel x64)"
           body: |
-            Unofficial build of Signal Desktop **${{ inputs.signal_version }}** patched to run on **macOS 12 Monterey (Intel x64)**.
+            Unofficial build of Signal Desktop **${{ env.SIGNAL_VERSION }}** patched to run on **macOS 12 Monterey (Intel x64)**.
 
             ### Changes made
-            - Downgraded Electron to **${{ inputs.electron_version }}** (Electron 43.x is the last major version supporting macOS 12 Monterey).
+            - Downgraded Electron to **${{ env.ELECTRON_VERSION }}** (Electron 43.x is the last major version supporting macOS 12 Monterey).
             - Set `minOSVersion` to `21.0.1` (Darwin 21 / macOS 12) and `LSMinimumSystemVersion` to `12.0`.
             - Compiled native modules with `MACOSX_DEPLOYMENT_TARGET=12.0`.
             - Disabled auto-updater (`updatesEnabled: false`) so Signal won't overwrite itself with an unsupported Electron 44+/45+ build.
