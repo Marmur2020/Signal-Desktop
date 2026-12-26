@@ -1,0 +1,169 @@
+name: Build Signal Desktop (macOS 12 Intel x64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      signal_version:
+        description: "Signal Desktop tag to build (e.g. v8.39.3)"
+        required: true
+        default: "v8.39.3"
+      electron_version:
+        description: "Electron version to downgrade to (43.x is the last supporting macOS 12)"
+        required: true
+        default: "43.10.1"
+      create_release:
+        description: "Publish built .dmg and .zip as a GitHub Release"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos-12-x64:
+    name: Build macOS 12 (x64)
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      SKIP_SIGNING_SCRIPT: "1"
+      SIGNAL_ENV: "production"
+      NPM_CONFIG_LOGLEVEL: "warn"
+
+    steps:
+      - name: Clone Signal-Desktop ${{ inputs.signal_version }}
+        run: |
+          git clone --depth 1 --branch "${{ inputs.signal_version }}" https://github.com/signalapp/Signal-Desktop.git signal-src
+
+      - name: Setup Node & pnpm (from Signal-Desktop)
+        uses: pnpm/setup@v3.1.2
+        with:
+          working-directory: signal-src
+          install: false
+          cache: false
+
+      - name: Show toolchain versions
+        run: |
+          sw_vers
+          uname -m
+          node -v
+          pnpm -v
+          xcodebuild -version || true
+
+      - name: Patch Signal-Desktop for macOS 12 Monterey (Intel x64)
+        working-directory: signal-src
+        run: |
+          node -e '
+            const fs = require("node:fs");
+
+            // 1. Patch package.json
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const targetElectron = process.env.ELECTRON_VERSION;
+
+            pkg.devDependencies.electron = targetElectron;
+            pkg.build.mac.releaseInfo = pkg.build.mac.releaseInfo || {};
+            pkg.build.mac.releaseInfo.vendor = pkg.build.mac.releaseInfo.vendor || {};
+            pkg.build.mac.releaseInfo.vendor.minOSVersion = "21.0.1"; // Darwin 21 = macOS 12 Monterey
+            pkg.build.mac.extendInfo = Object.assign({}, pkg.build.mac.extendInfo, {
+              LSMinimumSystemVersion: "12.0",
+            });
+            // Use prebuilt .icns so macos-15-intel does not need Xcode 26 actool for AppIcon.icon
+            if (fs.existsSync("build/dmg/icon.icns")) {
+              pkg.build.mac.icon = "build/dmg/icon.icns";
+            }
+            // Ad-hoc sign without Apple Developer ID certificate
+            pkg.build.mac.hardenedRuntime = false;
+            pkg.build.mac.identity = "-";
+            delete pkg.build.mac.sign;
+            delete pkg.build.mac.signInstaller;
+            pkg.build.mac.publish = [];
+            pkg.build.mac.target = [
+              { target: "dmg", arch: ["x64"] },
+              { target: "zip", arch: ["x64"] },
+            ];
+
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+
+            // 2. Disable auto-updater so Signal does not overwrite this build with an Electron 45+ release
+            for (const cfgPath of ["config/production.json"]) {
+              if (fs.existsSync(cfgPath)) {
+                const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+                cfg.updatesEnabled = false;
+                fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + "\n");
+              }
+            }
+
+            console.log("Patched Signal-Desktop:", pkg.version, "-> Electron", targetElectron);
+          '
+        env:
+          ELECTRON_VERSION: ${{ inputs.electron_version }}
+
+      - name: Install dependencies (no frozen lockfile due to Electron 43 downgrade)
+        working-directory: signal-src
+        env:
+          npm_config_node_gyp: echo
+        run: |
+          pnpm install --no-frozen-lockfile
+
+      - name: Verify installed Electron version & rebuild native deps
+        working-directory: signal-src
+        run: |
+          node -p "'Installed Electron: ' + require('./node_modules/electron/package.json').version"
+          pnpm run electron:install-app-deps
+
+      - name: Generate assets & bundle Signal Desktop
+        working-directory: signal-src
+        run: |
+          pnpm run generate
+          pnpm run build:rolldown:prod
+
+      - name: Build macOS 12 x64 DMG & ZIP
+        working-directory: signal-src
+        run: |
+          pnpm run build:release --mac --x64 --publish=never
+
+      - name: List built artifacts
+        working-directory: signal-src
+        run: |
+          ls -lh release/
+          ls -lh release/mac/Signal.app/Contents/Info.plist
+          defaults read "$PWD/release/mac/Signal.app/Contents/Info.plist" LSMinimumSystemVersion || true
+          file "$PWD/release/mac/Signal.app/Contents/MacOS/Signal" || true
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Signal-${{ inputs.signal_version }}-macOS12-x64
+          path: |
+            signal-src/release/*.dmg
+            signal-src/release/*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create GitHub Release
+        if: ${{ inputs.create_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "${{ inputs.signal_version }}-macos12-x64"
+          name: "Signal Desktop ${{ inputs.signal_version }} (macOS 12 Monterey, Intel x64)"
+          body: |
+            Unofficial build of Signal Desktop **${{ inputs.signal_version }}** patched to run on **macOS 12 Monterey (Intel x64)**.
+
+            ### Changes made
+            - Downgraded Electron to **${{ inputs.electron_version }}** (Electron 43.x is the last major version supporting macOS 12 Monterey).
+            - Set `minOSVersion` to `21.0.1` (Darwin 21 / macOS 12) and `LSMinimumSystemVersion` to `12.0`.
+            - Compiled native modules with `MACOSX_DEPLOYMENT_TARGET=12.0`.
+            - Disabled auto-updater (`updatesEnabled: false`) so Signal won't overwrite itself with an unsupported Electron 44+/45+ build.
+            - Ad-hoc signed (`identity: "-"`, no Apple notarization).
+
+            ### First launch on macOS 12
+            Because this build is ad-hoc signed, if macOS Gatekeeper blocks it, run in Terminal after dragging **Signal.app** to `/Applications`:
+            ```bash
+            xattr -cr /Applications/Signal.app
+            ```
+          files: |
+            signal-src/release/*.dmg
+            signal-src/release/*.zip
