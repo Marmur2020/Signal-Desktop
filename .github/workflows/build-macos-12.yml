@@ -46,12 +46,15 @@ jobs:
         run: |
           git clone --depth 1 --branch "$SIGNAL_VERSION" https://github.com/signalapp/Signal-Desktop.git signal-src
 
-      - name: Setup Node & pnpm (from Signal-Desktop)
-        uses: pnpm/setup@v3.1.2
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
         with:
-          working-directory: signal-src
-          install: false
-          cache: false
+          node-version: "24"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "11.24.0"
 
       - name: Show toolchain versions
         run: |
@@ -70,6 +73,10 @@ jobs:
             // 1. Patch package.json
             const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
             const targetElectron = process.env.ELECTRON_VERSION;
+
+            // Avoid strict patch-version failures on CI runners
+            delete pkg.devEngines;
+            delete pkg.engines;
 
             pkg.devDependencies.electron = targetElectron;
             pkg.build.mac.releaseInfo = pkg.build.mac.releaseInfo || {};
