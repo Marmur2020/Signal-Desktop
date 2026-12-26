@@ -129,6 +129,7 @@ jobs:
         working-directory: signal-src
         env:
           npm_config_node_gyp: echo
+          SKIP_DEPRECATED_CHECK: "1"
         run: |
           pnpm install --no-frozen-lockfile --reporter=append-only
 
